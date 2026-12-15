@@ -36,7 +36,7 @@ function Login(){
   const go=async ev=>{ev.preventDefault();setErr('');
     try{await(m==='in'?signInWithEmailAndPassword:createUserWithEmailAndPassword)(auth,e,p)}catch(x){setErr(x.code||String(x))}};
   return <main className="login"><form className="card" onSubmit={go}>
-    <h1>Daily</h1>
+    <h1>Mizumi 🌸</h1>
     <input type="email" placeholder="Email" value={e} onChange={x=>setE(x.target.value)} required/>
     <input type="password" placeholder="Password" value={p} onChange={x=>setP(x.target.value)} required minLength={6}/>
     {err&&<p className="err">{err}</p>}
@@ -48,12 +48,15 @@ function Login(){
 
 function Shell({user}){
   const d=useData(user.uid),[tab,setTab]=useState('plan'),[week,setWeek]=useState(monday(today()));
-  useEffect(()=>{document.documentElement.dataset.theme=d.s.theme},[d.s.theme]);
+  useEffect(()=>{
+    document.documentElement.dataset.theme=d.s.theme;
+    document.title='mizumi 🌸';
+  },[d.s.theme]);
   const P={week,setWeek,days:d.days,weeks:d.weeks,s:d.s,api:d.api};
   return <div className="app">
-    <header className="bar0"><h1>Daily</h1>
+    <header className="bar0"><h1>Mizumi 🌸</h1>
       <nav>{[['plan','Planner'],['health','Health'],['set','Settings']].map(([k,l])=><button key={k} className={tab===k?'on':''} onClick={()=>setTab(k)}>{l}</button>)}</nav>
-      <div><button onClick={()=>d.api.settings({theme:d.s.theme==='dark'?'light':'dark'})}>{d.s.theme==='dark'?'Light':'Dark'}</button><button onClick={()=>signOut(auth)}>Sign out</button></div></header>
+      <div><button onClick={()=>signOut(auth)}>Sign out</button></div></header>
     {tab==='plan'&&<Planner {...P} ready={d.ready} uidv={user.uid}/>}
     {tab==='health'&&<Health {...P}/>}
     {tab==='set'&&<Settings s={d.s} api={d.api}/>}

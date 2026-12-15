@@ -1,4 +1,4 @@
-# Daily dashboard
+# Mizumi 🌸
 React + Vite + Firebase (Auth, Firestore). Realtime sync across devices.
 
 ## Setup
