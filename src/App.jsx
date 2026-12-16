@@ -7,6 +7,7 @@ import {monday,today} from './lib/dates';
 import Planner from './Planner';
 import Health from './Health';
 import Settings from './Settings';
+import PromoCarousel from './PromoCarousel';
 
 const DEF={
   cats:[{id:'work',name:'Work',color:'#2f6fed'},{id:'code',name:'Coding',color:'#12a594'},{id:'learn',name:'Learning',color:'#d49200'},{id:'health',name:'Health',color:'#e5484d'},{id:'life',name:'Life',color:'#8e4ec6'}],
@@ -33,14 +34,15 @@ function useData(u){
 
 function Login(){
   const[e,setE]=useState(''),[p,setP]=useState(''),[m,setM]=useState('in'),[err,setErr]=useState('');
-  const[theme]=useState(()=>['light','dark','sakura','sakura-dark'][Math.floor(Math.random()*4)]);
+  const[theme]=useState(()=>['light','dark','sakura','sakura-dark','snow','snow-dark'][Math.floor(Math.random()*6)]);
   useEffect(()=>{document.documentElement.dataset.theme=theme},[theme]);
   const markLogin=()=>{try{sessionStorage.setItem('mizumi:pending-login','1')}catch{}};
   const go=async ev=>{ev.preventDefault();setErr('');
     try{markLogin();await(m==='in'?signInWithEmailAndPassword:createUserWithEmailAndPassword)(auth,e,p)}catch(x){try{sessionStorage.removeItem('mizumi:pending-login')}catch{}setErr(x.code||String(x))}};
   const google=async()=>{setErr('');try{markLogin();await signInWithPopup(auth,new GoogleAuthProvider())}catch(x){try{sessionStorage.removeItem('mizumi:pending-login')}catch{}setErr(x.code||String(x))}};
-  return <><PetalFall theme={theme}/><main className="login"><form className="card" onSubmit={go}>
+  return <><ThemeBackground theme={theme}/><main className="login"><form className="card" onSubmit={go}>
     <h1>Mizumi 🌸</h1>
+    <PromoCarousel/>
     <input type="email" placeholder="Email" value={e} onChange={x=>setE(x.target.value)} required/>
     <input type="password" placeholder="Password" value={p} onChange={x=>setP(x.target.value)} required minLength={6}/>
     {err&&<p className="err">{err}</p>}
@@ -50,8 +52,8 @@ function Login(){
   </form></main></>;
 }
 
-function PetalFall({theme}){
-  const petals=useMemo(()=>Array.from({length:18},()=>({
+function ThemeBackground({theme}){
+  const particles=useMemo(()=>Array.from({length:22},()=>({
     left:Math.random()*100,
     delay:Math.random()*-24,
     duration:14+Math.random()*15,
@@ -59,15 +61,23 @@ function PetalFall({theme}){
     spin:(Math.random()*2-1)*600,
     size:14+Math.random()*14
   })),[]);
-  if(theme!=='sakura'&&theme!=='sakura-dark')return null;
-  return <div className="sakura-fall" aria-hidden="true">{petals.map((petal,i)=><span key={i} style={{
-    '--petal-left':`${petal.left}%`,'--petal-delay':`${petal.delay}s`,'--petal-duration':`${petal.duration}s`,
-    '--petal-drift':`${petal.drift}px`,'--petal-spin':`${petal.spin}deg`,'--petal-size':`${petal.size}px`
-  }}>🌸</span>)}</div>;
+  const sakura=theme==='sakura'||theme==='sakura-dark',snow=theme==='snow'||theme==='snow-dark';
+  return <div className={`theme-bg theme-bg-${theme}`} aria-hidden="true">
+    {(sakura||snow)&&particles.map((particle,i)=><span key={i} className={`falling-particle ${snow?'snowflake':'petal'}`} style={{
+    '--particle-left':`${particle.left}%`,'--particle-delay':`${particle.delay}s`,'--particle-duration':`${particle.duration}s`,
+    '--particle-drift':`${particle.drift}px`,'--particle-spin':`${particle.spin}deg`,'--particle-size':`${snow?particle.size*.78:particle.size}px`
+  }}>{snow?'❄':'🌸'}</span>)}
+  </div>;
 }
 
 function Shell({user}){
   const d=useData(user.uid),[tab,setTab]=useState('plan'),[week,setWeek]=useState(monday(today())),[welcomeQuote,setWelcomeQuote]=useState(null),quoteStarted=useRef(false);
+  const[dateTick,setDateTick]=useState(0);
+  useEffect(()=>{
+    const now=new Date(),next=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1,0,0,2);
+    const timer=setTimeout(()=>setDateTick(value=>value+1),Math.max(1,next-now));
+    return()=>clearTimeout(timer);
+  },[dateTick]);
   useEffect(()=>{
     document.documentElement.dataset.theme=d.s.theme;
     document.title='mizumi 🌸';
@@ -102,7 +112,7 @@ function Shell({user}){
     return()=>{cancelled=true};
   },[user.uid]);
   const P={week,setWeek,days:d.days,weeks:d.weeks,s:d.s,api:d.api};
-  return <><PetalFall theme={d.s.theme}/><div className="app">
+  return <><ThemeBackground theme={d.s.theme}/><div className="app">
     <header className="bar0"><h1>Mizumi 🌸</h1>
       <nav>{[['plan','Planner'],['health','Health'],['set','Settings']].map(([k,l])=><button key={k} className={tab===k?'on':''} onClick={()=>setTab(k)}>{l}</button>)}</nav>
       <div><button onClick={()=>signOut(auth)}>Sign out</button></div></header>

@@ -1,4 +1,5 @@
 import {DInput,uid} from './ui';
+import ThemePicker from './ThemePicker';
 function Arr({items=[],fields,blank,onChange,cats}){
   const ch=(i,f,v)=>onChange(items.map((x,j)=>j===i?{...x,[f]:v}:x));
   return <div>{items.map((x,i)=><div className="srow" key={x.id}>
@@ -11,10 +12,8 @@ export default function Settings({s,api}){
   const set=api.settings,p=f=>({value:s.plan[f],onSave:v=>set({plan:{[f]:v}})});
   return <section className="set">
     <div className="card"><h3>Appearance</h3>
-      <label htmlFor="theme-select">Theme</label>
-      <select id="theme-select" value={s.theme||'light'} onChange={e=>set({theme:e.target.value})}>
-        <option value="light">Light</option><option value="dark">Dark</option><option value="sakura">Sakura</option><option value="sakura-dark">Sakura dark</option>
-      </select>
+      <label>Choose a theme</label>
+      <ThemePicker value={s.theme||'light'} onChange={theme=>set({theme})}/>
     </div>
     <div className="card"><h3>Categories</h3><Arr items={s.cats} cats={s.cats} blank={{name:'',color:'#888888'}} fields={[{k:'name',p:'Name'},{k:'color',t:'color'}]} onChange={v=>set({cats:v})}/></div>
     <div className="card"><h3>Habits</h3><Arr items={s.habits} blank={{name:''}} fields={[{k:'name',p:'Habit'}]} onChange={v=>set({habits:v})}/></div>

@@ -11,26 +11,50 @@ const prog=(k,d={},s)=>{
   const sc=s.scheduled.filter(x=>x.start<=k&&k<=x.end),t=d.tasks||[],sd=d.sdone||{};
   return{all:t.length+sc.length,done:t.filter(x=>x.done).length+sc.filter(x=>sd[x.id]).length,sc};
 };
+const carryKey=(k,task)=>task.carryId||`${task.carryFrom||task.carried||k}:${task.id}`;
 
 export default function Planner({week,setWeek,days,weeks,s,api,ready,uidv}){
   const t=today(),ks=weekDays(week),[selectedDay,setSelectedDay]=useState(()=>weekDays(week).includes(t)?t:week),w=weeks[week]||{};
   const activeDay=ks.includes(selectedDay)?selectedDay:ks.includes(t)?t:week;
   useEffect(()=>{if(!ks.includes(selectedDay))setSelectedDay(ks.includes(t)?t:week)},[week,t,selectedDay]);
-  // Seed weekday defaults only on current/future days; historical records stay unchanged.
+  // Carry unfinished tasks forward and seed defaults without changing historical records.
   useEffect(()=>{
     if(!ready)return;
     const upd={},get=k=>upd[k]||(upd[k]={tasks:[...(days[k]?.tasks||[])]});
+    const finished=new Set(),skipped=new Set(),candidates=new Map();
+    for(const [k,d] of Object.entries(days)){
+      for(const id of d.carrySkipped||[])skipped.add(id);
+      for(const task of d.tasks||[])if(task.done)finished.add(carryKey(k,task));
+      if(k>=t)continue;
+      for(const task of d.tasks||[]){
+        if(task.done)continue;
+        const id=carryKey(k,task),previous=candidates.get(id);
+        if(!previous||k>previous.day)candidates.set(id,{day:k,task});
+      }
+    }
+    const todayData=get(t),todayTasks=todayData.tasks;
+    const present=new Set(todayTasks.map(task=>carryKey(t,task)));
+    const dismissed=new Set([...(days[t]?.carrySkipped||[]),...skipped]);
+    for(const [id,{day,task}] of candidates){
+      if(finished.has(id)||present.has(id)||dismissed.has(id))continue;
+      todayTasks.push({...task,done:false,carryId:id,carryFrom:task.carryFrom||task.carried||day});
+      present.add(id);
+    }
     for(const k of weekDays(week).filter(k=>k>=t)){
       if(days[k]?.seeded)continue;
       const u=get(k);
       if(dow(k)<5)s.defaults.forEach(x=>{if(!u.tasks.some(y=>y.id==='d-'+x.id))u.tasks.push({id:'d-'+x.id,title:x.title,cat:x.cat,done:false})});
       u.seeded=true;
     }
-    const ks=Object.keys(upd);if(!ks.length)return;
+    const ks=Object.keys(upd).filter(k=>{
+      const old=days[k]||{},next=upd[k];
+      return !old.seeded&&next.seeded||JSON.stringify(old.tasks||[])!==JSON.stringify(next.tasks||[]);
+    });if(!ks.length)return;
     const b=writeBatch(db);
     ks.forEach(k=>b.set(doc(db,'users',uidv,'days',k),{tasks:upd[k].tasks,...(upd[k].seeded?{seeded:true}:{})},{merge:true}));
     b.commit().catch(console.error);
-  },[ready,week,days,s.defaults]);
+  },[ready,week,days,s.defaults,t]);
+  useEffect(()=>{setSelectedDay(t)},[t]);
   const tp=prog(t,days[t],s),pl=plan(s.plan,days,t);
   const q=w.quote||{t:QUOTES[weekIndex(week)%QUOTES.length][0],a:QUOTES[weekIndex(week)%QUOTES.length][1]};
   const setQ=(f,v)=>api.week(week,{quote:{...q,[f]:v}});
@@ -95,7 +119,8 @@ function Day({k,d={},s,api,now,readOnly}){
     {tasks.map(x=><div className="row" key={x.id}>
       <input type="checkbox" checked={x.done} onChange={()=>set({tasks:tasks.map(y=>y.id===x.id?{...y,done:!y.done}:y)})}/>
       <i className="dot" style={{background:col(x.cat)}}/><span className={x.done?'done':''}>{x.title}{x.carried&&<em className="tag">carried from {fmt(x.carried,{month:'short',day:'numeric'})}</em>}</span>
-      <button className="x" onClick={()=>set({tasks:tasks.filter(y=>y.id!==x.id)})}>×</button></div>)}
+      {(()=>{const origin=x.carryFrom||x.carried,age=origin?diff(origin,k):0;return origin?<em className="tag carry-tag">from {fmt(origin,{month:'short',day:'numeric'})} · {age}d overdue</em>:null})()}
+      <button className="x" onClick={()=>set({tasks:tasks.filter(y=>y.id!==x.id),...(x.carryId||x.carryFrom||x.carried?{carrySkipped:[...new Set([...(d.carrySkipped||[]),carryKey(k,x)])]}:{})})}>×</button></div>)}
     {sc.map(x=><div className="row" key={x.id}>
       <input type="checkbox" checked={!!sd[x.id]} onChange={()=>set({sdone:{[x.id]:!sd[x.id]}})}/>
       <i className="dot" style={{background:col(x.cat)}}/><span className={sd[x.id]?'done':''}>{x.title}<em className="tag">scheduled</em></span></div>)}
