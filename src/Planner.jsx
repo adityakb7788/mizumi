@@ -1,4 +1,4 @@
-import {useEffect,useRef} from 'react';
+import {useEffect,useState} from 'react';
 import {writeBatch,doc} from 'firebase/firestore';
 import {db} from './firebase';
 import {DInput,Ring,List,uid} from './ui';
@@ -13,7 +13,9 @@ const prog=(k,d={},s)=>{
 };
 
 export default function Planner({week,setWeek,days,weeks,s,api,ready,uidv}){
-  const t=today(),todayRef=useRef(),w=weeks[week]||{};
+  const t=today(),ks=weekDays(week),[selectedDay,setSelectedDay]=useState(()=>weekDays(week).includes(t)?t:week),w=weeks[week]||{};
+  const activeDay=ks.includes(selectedDay)?selectedDay:ks.includes(t)?t:week;
+  useEffect(()=>{if(!ks.includes(selectedDay))setSelectedDay(ks.includes(t)?t:week)},[week,t,selectedDay]);
   // Seed weekday defaults only on current/future days; historical records stay unchanged.
   useEffect(()=>{
     if(!ready)return;
@@ -29,8 +31,6 @@ export default function Planner({week,setWeek,days,weeks,s,api,ready,uidv}){
     ks.forEach(k=>b.set(doc(db,'users',uidv,'days',k),{tasks:upd[k].tasks,...(upd[k].seeded?{seeded:true}:{})},{merge:true}));
     b.commit().catch(console.error);
   },[ready,week,days,s.defaults]);
-  useEffect(()=>{todayRef.current?.scrollIntoView({behavior:'smooth',block:'nearest'})},[week,ready]);
-
   const tp=prog(t,days[t],s),pl=plan(s.plan,days,t);
   const q=w.quote||{t:QUOTES[weekIndex(week)%QUOTES.length][0],a:QUOTES[weekIndex(week)%QUOTES.length][1]};
   const setQ=(f,v)=>api.week(week,{quote:{...q,[f]:v}});
@@ -59,8 +59,19 @@ export default function Planner({week,setWeek,days,weeks,s,api,ready,uidv}){
       <input type="date" value={week} onChange={e=>e.target.value&&setWeek(monday(e.target.value))}/>
       <span className="mono">{fmt(week,{month:'short',day:'numeric'})} – {fmt(addDays(week,6),{month:'short',day:'numeric',year:'numeric'})}</span>
     </nav>
-    <section className="days">
-      {weekDays(week).map(k=><div key={k} ref={k===t?todayRef:null}><Day k={k} d={days[k]} s={s} api={api} now={k===t} readOnly={k<t}/></div>)}
+    <section className="day-switcher" aria-label="Planner days">
+      <div className="day-tabs" role="tablist" aria-label="Choose a day">
+        {ks.map(k=>{const p=prog(k,days[k],s);return <button key={k} id={`day-tab-${k}`} role="tab" aria-selected={activeDay===k} aria-controls="planner-day-panel" tabIndex={activeDay===k?0:-1} className={`day-tab${activeDay===k?' active':''}${k===t?' today':''}${k<t?' past':''}`} onClick={()=>setSelectedDay(k)} onKeyDown={e=>{
+          const i=ks.indexOf(k);let next;
+          if(e.key==='ArrowRight')next=(i+1)%ks.length;else if(e.key==='ArrowLeft')next=(i+ks.length-1)%ks.length;else if(e.key==='Home')next=0;else if(e.key==='End')next=ks.length-1;
+          if(next!==undefined){e.preventDefault();setSelectedDay(ks[next]);document.getElementById(`day-tab-${ks[next]}`)?.focus()}
+        }}>
+          <span className="day-tab-name">{fmt(k,{weekday:'short'})}</span><strong>{fmt(k,{day:'numeric'})}</strong><small>{p.all?`${p.done}/${p.all}`:'—'}</small>
+        </button>})}
+      </div>
+      <div key={activeDay} id="planner-day-panel" className="day-panel" role="tabpanel" aria-labelledby={`day-tab-${activeDay}`}>
+        <Day k={activeDay} d={days[activeDay]} s={s} api={api} now={activeDay===t} readOnly={activeDay<t}/>
+      </div>
     </section>
     <Week week={week} w={w} s={s} api={api} readOnly={week<monday(t)}/>
   </>;
