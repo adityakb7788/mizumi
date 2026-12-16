@@ -13,7 +13,7 @@ export default function Settings({s,api}){
     <div className="card"><h3>Appearance</h3>
       <label htmlFor="theme-select">Theme</label>
       <select id="theme-select" value={s.theme||'light'} onChange={e=>set({theme:e.target.value})}>
-        <option value="light">Light</option><option value="dark">Dark</option><option value="sakura">Sakura</option>
+        <option value="light">Light</option><option value="dark">Dark</option><option value="sakura">Sakura</option><option value="sakura-dark">Sakura dark</option>
       </select>
     </div>
     <div className="card"><h3>Categories</h3><Arr items={s.cats} cats={s.cats} blank={{name:'',color:'#888888'}} fields={[{k:'name',p:'Name'},{k:'color',t:'color'}]} onChange={v=>set({cats:v})}/></div>

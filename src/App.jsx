@@ -33,9 +33,11 @@ function useData(u){
 
 function Login(){
   const[e,setE]=useState(''),[p,setP]=useState(''),[m,setM]=useState('in'),[err,setErr]=useState('');
+  const[theme]=useState(()=>['light','dark','sakura','sakura-dark'][Math.floor(Math.random()*4)]);
+  useEffect(()=>{document.documentElement.dataset.theme=theme},[theme]);
   const go=async ev=>{ev.preventDefault();setErr('');
     try{await(m==='in'?signInWithEmailAndPassword:createUserWithEmailAndPassword)(auth,e,p)}catch(x){setErr(x.code||String(x))}};
-  return <main className="login"><form className="card" onSubmit={go}>
+  return <><PetalFall theme={theme}/><main className="login"><form className="card" onSubmit={go}>
     <h1>Mizumi 🌸</h1>
     <input type="email" placeholder="Email" value={e} onChange={x=>setE(x.target.value)} required/>
     <input type="password" placeholder="Password" value={p} onChange={x=>setP(x.target.value)} required minLength={6}/>
@@ -43,7 +45,23 @@ function Login(){
     <button className="pri">{m==='in'?'Sign in':'Create account'}</button>
     <button type="button" onClick={()=>signInWithPopup(auth,new GoogleAuthProvider()).catch(x=>setErr(x.code))}>Continue with Google</button>
     <button type="button" className="link" onClick={()=>setM(m==='in'?'up':'in')}>{m==='in'?'Need an account?':'Have an account?'}</button>
-  </form></main>;
+  </form></main></>;
+}
+
+function PetalFall({theme}){
+  const petals=useMemo(()=>Array.from({length:18},()=>({
+    left:Math.random()*100,
+    delay:Math.random()*-24,
+    duration:14+Math.random()*15,
+    drift:(Math.random()*2-1)*180,
+    spin:(Math.random()*2-1)*600,
+    size:14+Math.random()*14
+  })),[]);
+  if(theme!=='sakura'&&theme!=='sakura-dark')return null;
+  return <div className="sakura-fall" aria-hidden="true">{petals.map((petal,i)=><span key={i} style={{
+    '--petal-left':`${petal.left}%`,'--petal-delay':`${petal.delay}s`,'--petal-duration':`${petal.duration}s`,
+    '--petal-drift':`${petal.drift}px`,'--petal-spin':`${petal.spin}deg`,'--petal-size':`${petal.size}px`
+  }}>🌸</span>)}</div>;
 }
 
 function Shell({user}){
@@ -53,14 +71,14 @@ function Shell({user}){
     document.title='mizumi 🌸';
   },[d.s.theme]);
   const P={week,setWeek,days:d.days,weeks:d.weeks,s:d.s,api:d.api};
-  return <div className="app">
+  return <><PetalFall theme={d.s.theme}/><div className="app">
     <header className="bar0"><h1>Mizumi 🌸</h1>
       <nav>{[['plan','Planner'],['health','Health'],['set','Settings']].map(([k,l])=><button key={k} className={tab===k?'on':''} onClick={()=>setTab(k)}>{l}</button>)}</nav>
       <div><button onClick={()=>signOut(auth)}>Sign out</button></div></header>
     {tab==='plan'&&<Planner {...P} ready={d.ready} uidv={user.uid}/>}
     {tab==='health'&&<Health {...P}/>}
     {tab==='set'&&<Settings s={d.s} api={d.api}/>}
-  </div>;
+  </div></>;
 }
 
 export default function App(){

@@ -12,11 +12,11 @@ export default function Health({week,setWeek,days,s,api}){
       <div className="card"><h3>Avg water</h3><div className="big">{avg('water')}</div><p className="mut">glasses · goal {s.waterGoal}</p></div>
     </section>
     <section className="card hl"><table className="ht wide"><thead><tr><th>Day</th><th>Workout</th><th>Min</th><th>Sleep (h)</th><th>Water</th></tr></thead><tbody>
-      {ks.map(k=>{const h=H(k),set=(f,v)=>api.day(k,{health:{[f]:v}}),wt=+h.water||0;
-        return <tr key={k} className={k===t?'now':''}><td className="mono">{fmt(k,{weekday:'short',day:'numeric'})}</td>
-          <td><DInput value={h.wo} placeholder="Type" onSave={v=>set('wo',v)}/></td>
-          <td><DInput type="number" min="0" value={h.wm} onSave={v=>set('wm',v)}/></td>
-          <td><DInput type="number" min="0" max="24" step="0.25" value={h.sleep} onSave={v=>set('sleep',v)}/></td>
-          <td className="wc"><button onClick={()=>set('water',Math.max(0,wt-1))}>−</button><b className={wt>=s.waterGoal?'ok':''}>{wt}</b><button onClick={()=>set('water',wt+1)}>+</button></td></tr>})}
+      {ks.map(k=>{const h=H(k),locked=k<t,set=(f,v)=>{if(!locked)api.day(k,{health:{[f]:v}})},wt=+h.water||0;
+        return <tr key={k} className={`${k===t?'now':''}${locked?' historical':''}`}><td className="mono">{fmt(k,{weekday:'short',day:'numeric'})}{locked&&<span className="lock-mark" title="Past day · read-only"> · locked</span>}</td>
+          <td><DInput value={h.wo} placeholder="Type" onSave={v=>set('wo',v)} disabled={locked}/></td>
+          <td><DInput type="number" min="0" value={h.wm} onSave={v=>set('wm',v)} disabled={locked}/></td>
+          <td><DInput type="number" min="0" max="24" step="0.25" value={h.sleep} onSave={v=>set('sleep',v)} disabled={locked}/></td>
+          <td className="wc"><button disabled={locked} onClick={()=>set('water',Math.max(0,wt-1))}>−</button><b className={wt>=s.waterGoal?'ok':''}>{wt}</b><button disabled={locked} onClick={()=>set('water',wt+1)}>+</button></td></tr>})}
     </tbody></table></section></>;
 }

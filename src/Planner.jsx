@@ -5,6 +5,7 @@ import {DInput,Ring,List,uid} from './ui';
 import {today,addDays,monday,weekDays,dow,fmt,diff,weekIndex} from './lib/dates';
 import {QUOTES} from './lib/quotes';
 import {plan} from './lib/plan';
+import Insights from './Insights';
 
 const prog=(k,d={},s)=>{
   const sc=s.scheduled.filter(x=>x.start<=k&&k<=x.end),t=d.tasks||[],sd=d.sdone||{};
@@ -12,21 +13,11 @@ const prog=(k,d={},s)=>{
 };
 
 export default function Planner({week,setWeek,days,weeks,s,api,ready,uidv}){
-  const t=today(),rolled=useRef(false),todayRef=useRef(),w=weeks[week]||{};
-  // Seed weekday defaults on current/future days; roll unfinished tasks (last 14 days) into today.
+  const t=today(),todayRef=useRef(),w=weeks[week]||{};
+  // Seed weekday defaults only on current/future days; historical records stay unchanged.
   useEffect(()=>{
     if(!ready)return;
     const upd={},get=k=>upd[k]||(upd[k]={tasks:[...(days[k]?.tasks||[])]});
-    if(!rolled.current){
-      rolled.current=true;
-      for(const k of Object.keys(days)){
-        if(k>=t||k<addDays(t,-14))continue;
-        const all=days[k].tasks||[],un=all.filter(x=>!x.done&&!x.carried_stop);
-        if(!un.length)continue;
-        const tt=get(t).tasks; un.forEach(x=>{if(!tt.some(y=>y.id===x.id))tt.push({...x,carried:x.carried||k})});
-        get(k).tasks=all.filter(x=>x.done);
-      }
-    }
     for(const k of weekDays(week).filter(k=>k>=t)){
       if(days[k]?.seeded)continue;
       const u=get(k);
@@ -56,10 +47,11 @@ export default function Planner({week,setWeek,days,weeks,s,api,ready,uidv}){
       </div>
       <div className="card quote">
         <h3>Quote of the week</h3>
-        <DInput area rows={3} value={q.t} onSave={v=>setQ('t',v)}/>
-        <DInput value={q.a} onSave={v=>setQ('a',v)} placeholder="Author"/>
+        <DInput area rows={3} value={q.t} onSave={v=>setQ('t',v)} disabled={week<monday(t)}/>
+        <DInput value={q.a} onSave={v=>setQ('a',v)} placeholder="Author" disabled={week<monday(t)}/>
       </div>
     </section>
+    <Insights days={days} weeks={weeks} s={s}/>
     <nav className="wk">
       <button onClick={()=>setWeek(addDays(week,-7))}>Prev</button>
       <button onClick={()=>setWeek(monday(t))}>Today</button>
@@ -68,17 +60,19 @@ export default function Planner({week,setWeek,days,weeks,s,api,ready,uidv}){
       <span className="mono">{fmt(week,{month:'short',day:'numeric'})} – {fmt(addDays(week,6),{month:'short',day:'numeric',year:'numeric'})}</span>
     </nav>
     <section className="days">
-      {weekDays(week).map(k=><div key={k} ref={k===t?todayRef:null}><Day k={k} d={days[k]} s={s} api={api} now={k===t}/></div>)}
+      {weekDays(week).map(k=><div key={k} ref={k===t?todayRef:null}><Day k={k} d={days[k]} s={s} api={api} now={k===t} readOnly={k<t}/></div>)}
     </section>
-    <Week week={week} w={w} s={s} api={api}/>
+    <Week week={week} w={w} s={s} api={api} readOnly={week<monday(t)}/>
   </>;
 }
 
-function Day({k,d={},s,api,now}){
+function Day({k,d={},s,api,now,readOnly}){
   const{all,done,sc}=prog(k,d,s),tasks=d.tasks||[],sd=d.sdone||{},ev=d.events||[],log=d.log||{};
-  const set=p=>api.day(k,p),col=id=>s.cats.find(c=>c.id===id)?.color||'#888';
+  const set=p=>{if(!readOnly)api.day(k,p)},col=id=>s.cats.find(c=>c.id===id)?.color||'#888';
   return <article className={'card day'+(now?' now':'')}>
     <header><h2>{fmt(k,{weekday:'long'})}</h2><span className="mono">{fmt(k,{month:'short',day:'numeric'})}</span></header>
+    {readOnly&&<p className="readonly-note">Read-only · past day</p>}
+    <fieldset className="readonly-fields" disabled={readOnly}>
     <DInput className="focus" placeholder="Today's focus" value={d.focus} onSave={v=>set({focus:v})}/>
     <div className="bar"><i style={{width:all?100*done/all+'%':0}}/></div>
     <h4>Events</h4>
@@ -102,20 +96,23 @@ function Day({k,d={},s,api,now}){
     <h4>Learning log</h4>
     <div className="grid2"><label>Topic<DInput value={log.topic} onSave={v=>set({log:{topic:v}})}/></label>
       <label>Minutes<DInput type="number" min="0" value={log.mins} onSave={v=>set({log:{mins:v}})}/></label></div>
+    </fieldset>
   </article>;
 }
 
-function Week({week,w,s,api}){
-  const set=p=>api.week(week,p),ks=weekDays(week),r=w.refl||{};
+function Week({week,w,s,api,readOnly}){
+  const set=p=>{if(!readOnly)api.week(week,p)},ks=weekDays(week),r=w.refl||{},t=today();
+  const disabled=readOnly||undefined;
   return <section className="wsec">
     <div className="card"><h3>Habits</h3>
       <table className="ht"><thead><tr><th/>{ks.map(k=><th key={k}>{fmt(k,{weekday:'narrow'})}</th>)}</tr></thead><tbody>
-        {s.habits.map(h=><tr key={h.id}><td>{h.name}</td>{ks.map(k=><td key={k}><input type="checkbox" checked={!!w.habits?.[h.id]?.[k]} onChange={()=>set({habits:{[h.id]:{[k]:!w.habits?.[h.id]?.[k]}}})}/></td>)}</tr>)}
+        {s.habits.map(h=><tr key={h.id}><td>{h.name}</td>{ks.map(k=><td key={k}><input type="checkbox" checked={!!w.habits?.[h.id]?.[k]} disabled={readOnly||k<t} onChange={()=>set({habits:{[h.id]:{[k]:!w.habits?.[h.id]?.[k]}}})}/></td>)}</tr>)}
       </tbody></table></div>
-    <div className="card"><h3>Big goal this week</h3><DInput value={w.goal} placeholder="One line" onSave={v=>set({goal:v})}/>
-      <h3>Projects</h3><List items={w.projects} ph="Add project item" onChange={v=>set({projects:v})}/></div>
-    <div className="card"><h3>Life & errands</h3><List items={w.life} ph="Add errand" onChange={v=>set({life:v})}/></div>
+    {readOnly&&<p className="readonly-note week-readonly">This past week is read-only.</p>}
+    <div className="card"><h3>Big goal this week</h3><DInput value={w.goal} placeholder="One line" onSave={v=>set({goal:v})} disabled={disabled}/>
+      <h3>Projects</h3><List items={w.projects} ph="Add project item" onChange={v=>set({projects:v})} disabled={disabled}/></div>
+    <div className="card"><h3>Life & errands</h3><List items={w.life} ph="Add errand" onChange={v=>set({life:v})} disabled={disabled}/></div>
     <div className="card"><h3>Reflection</h3>
-      {[['intention','Intention'],['wins','Wins'],['grateful','Grateful for']].map(([f,l])=><label key={f}>{l}<DInput area rows={2} value={r[f]} onSave={v=>set({refl:{[f]:v}})}/></label>)}</div>
+      {[['intention','Intention'],['wins','Wins'],['grateful','Grateful for']].map(([f,l])=><label key={f}>{l}<DInput area rows={2} value={r[f]} onSave={v=>set({refl:{[f]:v}})} disabled={disabled}/></label>)}</div>
   </section>;
 }

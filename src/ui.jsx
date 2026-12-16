@@ -15,12 +15,12 @@ export function Ring({pct,label,sub}){
     <circle cx="62" cy="62" r={r} className="rf" strokeDasharray={c} strokeDashoffset={c*(1-pct)} transform="rotate(-90 62 62)"/></svg>
     <div className="rl"><b>{label}</b><small>{sub}</small></div></div>;
 }
-export function List({items=[],onChange,ph}){
+export function List({items=[],onChange,ph,disabled=false}){
   return <div className="list">
     {items.map(x=><div className="row" key={x.id}>
-      <input type="checkbox" checked={!!x.done} onChange={()=>onChange(items.map(y=>y.id===x.id?{...y,done:!y.done}:y))}/>
+      <input type="checkbox" checked={!!x.done} disabled={disabled} onChange={()=>onChange(items.map(y=>y.id===x.id?{...y,done:!y.done}:y))}/>
       <span className={x.done?'done':''}>{x.title}</span>
-      <button className="x" aria-label="Remove" onClick={()=>onChange(items.filter(y=>y.id!==x.id))}>×</button></div>)}
-    <form onSubmit={e=>{e.preventDefault();const v=e.target.t.value.trim();if(v)onChange([...items,{id:uid(),title:v,done:false}]);e.target.reset()}}>
-      <input name="t" placeholder={ph}/></form></div>;
+      {!disabled&&<button className="x" aria-label="Remove" onClick={()=>onChange(items.filter(y=>y.id!==x.id))}>×</button>}</div>)}
+    {!disabled&&<form onSubmit={e=>{e.preventDefault();const v=e.target.t.value.trim();if(v)onChange([...items,{id:uid(),title:v,done:false}]);e.target.reset()}}>
+      <input name="t" placeholder={ph}/></form>}</div>;
 }
