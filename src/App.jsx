@@ -1,4 +1,4 @@
-import {useEffect,useMemo,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {onAuthStateChanged,signOut,signInWithEmailAndPassword,createUserWithEmailAndPassword,signInWithPopup,GoogleAuthProvider} from 'firebase/auth';
 import {collection,doc,onSnapshot,setDoc} from 'firebase/firestore';
 import {auth,db} from './firebase';
@@ -35,15 +35,17 @@ function Login(){
   const[e,setE]=useState(''),[p,setP]=useState(''),[m,setM]=useState('in'),[err,setErr]=useState('');
   const[theme]=useState(()=>['light','dark','sakura','sakura-dark'][Math.floor(Math.random()*4)]);
   useEffect(()=>{document.documentElement.dataset.theme=theme},[theme]);
+  const markLogin=()=>{try{sessionStorage.setItem('mizumi:pending-login','1')}catch{}};
   const go=async ev=>{ev.preventDefault();setErr('');
-    try{await(m==='in'?signInWithEmailAndPassword:createUserWithEmailAndPassword)(auth,e,p)}catch(x){setErr(x.code||String(x))}};
+    try{markLogin();await(m==='in'?signInWithEmailAndPassword:createUserWithEmailAndPassword)(auth,e,p)}catch(x){try{sessionStorage.removeItem('mizumi:pending-login')}catch{}setErr(x.code||String(x))}};
+  const google=async()=>{setErr('');try{markLogin();await signInWithPopup(auth,new GoogleAuthProvider())}catch(x){try{sessionStorage.removeItem('mizumi:pending-login')}catch{}setErr(x.code||String(x))}};
   return <><PetalFall theme={theme}/><main className="login"><form className="card" onSubmit={go}>
     <h1>Mizumi 🌸</h1>
     <input type="email" placeholder="Email" value={e} onChange={x=>setE(x.target.value)} required/>
     <input type="password" placeholder="Password" value={p} onChange={x=>setP(x.target.value)} required minLength={6}/>
     {err&&<p className="err">{err}</p>}
     <button className="pri">{m==='in'?'Sign in':'Create account'}</button>
-    <button type="button" onClick={()=>signInWithPopup(auth,new GoogleAuthProvider()).catch(x=>setErr(x.code))}>Continue with Google</button>
+    <button type="button" onClick={google}>Continue with Google</button>
     <button type="button" className="link" onClick={()=>setM(m==='in'?'up':'in')}>{m==='in'?'Need an account?':'Have an account?'}</button>
   </form></main></>;
 }
@@ -65,11 +67,40 @@ function PetalFall({theme}){
 }
 
 function Shell({user}){
-  const d=useData(user.uid),[tab,setTab]=useState('plan'),[week,setWeek]=useState(monday(today()));
+  const d=useData(user.uid),[tab,setTab]=useState('plan'),[week,setWeek]=useState(monday(today())),[welcomeQuote,setWelcomeQuote]=useState(null),quoteStarted=useRef(false);
   useEffect(()=>{
     document.documentElement.dataset.theme=d.s.theme;
     document.title='mizumi 🌸';
   },[d.s.theme]);
+  useEffect(()=>{
+    if(quoteStarted.current)return;
+    quoteStarted.current=true;
+    try{
+      if(sessionStorage.getItem('mizumi:pending-login')!=='1')return;
+      sessionStorage.removeItem('mizumi:pending-login');
+    }catch{return}
+    const date=today(),storageKey=`mizumi:daily-quote:${user.uid}`;
+    let cached;
+    try{
+      cached=JSON.parse(localStorage.getItem(storageKey)||'null');
+    }catch{}
+    if(cached?.date===date&&cached.text){setWelcomeQuote({text:cached.text,author:cached.author||'Unknown'});return}
+    const apiKey=import.meta.env.VITE_QUOTE_API_KEY;
+    if(!apiKey)return;
+    let cancelled=false;
+    fetch('https://api.api-ninjas.com/v2/randomquotes?categories=inspirational',{headers:{'X-Api-Key':apiKey}})
+      .then(response=>{if(!response.ok)throw new Error(`Quote API returned ${response.status}`);return response.json()})
+      .then(rows=>{
+        const quote=rows?.[0];
+        if(!quote?.quote||cancelled)return;
+        const item={text:quote.quote,author:quote.author||'Unknown'};
+        try{localStorage.setItem(storageKey,JSON.stringify({date,...item}))}catch{}
+        setWelcomeQuote(item);
+        d.api.week(monday(date),{quote:{t:item.text,a:item.author}}).catch(console.error);
+      })
+      .catch(error=>console.warn('Could not load today’s quote:',error));
+    return()=>{cancelled=true};
+  },[user.uid]);
   const P={week,setWeek,days:d.days,weeks:d.weeks,s:d.s,api:d.api};
   return <><PetalFall theme={d.s.theme}/><div className="app">
     <header className="bar0"><h1>Mizumi 🌸</h1>
@@ -78,7 +109,32 @@ function Shell({user}){
     {tab==='plan'&&<Planner {...P} ready={d.ready} uidv={user.uid}/>}
     {tab==='health'&&<Health {...P}/>}
     {tab==='set'&&<Settings s={d.s} api={d.api}/>}
-  </div></>;
+  </div>{welcomeQuote&&<QuoteWelcome quote={welcomeQuote} onClose={()=>setWelcomeQuote(null)}/>}</>;
+}
+
+function QuoteWelcome({quote,onClose}){
+  const[phase,setPhase]=useState('shown'),panel=useRef(null);
+  useEffect(()=>{
+    const timer=setTimeout(()=>{
+      const box=panel.current?.getBoundingClientRect(),target=document.querySelector('.quote')?.getBoundingClientRect();
+      if(box&&target){
+        panel.current.style.setProperty('--fly-x',`${target.left+target.width/2-(box.left+box.width/2)}px`);
+        panel.current.style.setProperty('--fly-y',`${target.top+target.height/2-(box.top+box.height/2)}px`);
+        panel.current.style.setProperty('--fly-scale',`${Math.min(.8,target.width/box.width)}`);
+      }
+      requestAnimationFrame(()=>setPhase(box&&target?'flying':'fading'));
+    },5000);
+    return()=>clearTimeout(timer);
+  },[]);
+  const finish=e=>{if(e.target===panel.current&&e.propertyName==='transform'&&phase==='flying')onClose()};
+  return <div className={`quote-welcome ${phase}`} aria-label="Daily quote">
+    <section ref={panel} className="quote-welcome-panel" role="dialog" aria-modal="true" aria-labelledby="welcome-quote-title" onTransitionEnd={finish}>
+      <button className="quote-welcome-close" type="button" aria-label="Close quote" onClick={onClose}>×</button>
+      <span className="quote-kicker">A little inspiration for today</span>
+      <h2 id="welcome-quote-title">“{quote.text}”</h2>
+      <p>— {quote.author}</p>
+    </section>
+  </div>;
 }
 
 export default function App(){

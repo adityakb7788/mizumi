@@ -46,7 +46,7 @@ export default function Planner({week,setWeek,days,weeks,s,api,ready,uidv}){
         {pl?<><div className="big">{pl.rem}</div><p className="mut">left · finish {pl.fin?fmt(pl.fin,{month:'short',day:'numeric',year:'numeric'}):'never at this rate'}</p></>:<p className="mut">Set totals in Settings.</p>}
       </div>
       <div className="card quote">
-        <h3>Quote of the week</h3>
+        <h3>Quote of the day</h3>
         <DInput area rows={3} value={q.t} onSave={v=>setQ('t',v)} disabled={week<monday(t)}/>
         <DInput value={q.a} onSave={v=>setQ('a',v)} placeholder="Author" disabled={week<monday(t)}/>
       </div>
