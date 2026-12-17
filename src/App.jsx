@@ -239,9 +239,25 @@ export default function App(){
         if(active&&auth.currentUser?.uid===current.uid)setU(current);
       }).catch(async error=>{
         console.warn('Could not claim the active device session:',error);
-        if(active)setAuthError(error.code==='functions/permission-denied'
+        const code=error.code||'';
+        const message=code==='functions/permission-denied'
           ?'This account was signed in on another device. Sign in here to make this the active device.'
-          :'We could not verify this session. Check your connection, then sign in again.');
+          :code==='functions/not-found'
+            ?'Single-device login is not deployed for this Firebase project yet. Deploy the claimSingleDeviceSession Cloud Function, then try again.'
+            :code==='functions/unavailable'||code==='functions/deadline-exceeded'
+              ?'Firebase session verification is unavailable. Check your connection and confirm the Cloud Function is deployed in us-central1.'
+              :code==='functions/failed-precondition'
+                ?'Firebase rejected the session function setup. Check that Cloud Functions is enabled and the project has the required billing plan.'
+                :code==='functions/internal'
+                  ?'The session function failed on Firebase. Check its Cloud Functions logs and confirm its service account can create Firebase custom tokens.'
+              :code==='functions/unauthenticated'
+                ?'Your sign-in expired before this device could be verified. Sign in again.'
+                :code==='auth/invalid-custom-token'||code==='auth/custom-token-mismatch'
+                  ?'Firebase rejected the device-session token. Check the Cloud Function service-account permissions and Firebase project configuration.'
+                :code==='auth/network-request-failed'
+                  ?'Network error while activating this device. Check your connection and sign in again.'
+                  :`Could not verify the device session${code?` (${code})`:''}. Check that claimSingleDeviceSession is deployed and try again.`;
+        if(active)setAuthError(message);
         if(auth.currentUser?.uid===current.uid)await signOut(auth).catch(console.error);
       });
     });
