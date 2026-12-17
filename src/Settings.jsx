@@ -11,7 +11,7 @@ function Arr({items=[],fields,blank,onChange,cats}){
 export default function Settings({s,api}){
   const set=api.settings,p=f=>({value:s.plan[f],onSave:v=>set({plan:{[f]:v}})});
   return <section className="set">
-    <div className="card"><h3>Session security</h3><p className="mut">Mizumi signs you out after 10 minutes without activity. Activity in another open Mizumi tab keeps your session active. Signing in on a different device replaces the previous active session.</p></div>
+    <div className="card"><h3>Session security</h3><p className="mut">Mizumi signs you out after 10 minutes without activity. Activity in another open Mizumi tab keeps your session active. You can remain signed in on multiple devices.</p></div>
     <div className="card"><h3>Appearance</h3>
       <label>Choose a theme</label>
       <ThemePicker value={s.theme||'light'} onChange={theme=>set({theme})}/>
