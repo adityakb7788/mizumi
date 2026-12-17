@@ -52,7 +52,7 @@ export default function Planner({week,setWeek,days,weeks,s,api,ready,uidv}){
     });if(!ks.length)return;
     const b=writeBatch(db);
     ks.forEach(k=>b.set(doc(db,'users',uidv,'days',k),{tasks:upd[k].tasks,...(upd[k].seeded?{seeded:true}:{})},{merge:true}));
-    b.commit().catch(console.error);
+    b.commit().catch(()=>{});
   },[ready,week,days,s.defaults,t]);
   useEffect(()=>{setSelectedDay(t)},[t]);
   const tp=prog(t,days[t],s),pl=plan(s.plan,days,t);

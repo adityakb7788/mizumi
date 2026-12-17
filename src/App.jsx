@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {onAuthStateChanged,signOut,signInWithEmailAndPassword,createUserWithEmailAndPassword,signInWithRedirect,getRedirectResult,signInWithCustomToken,GoogleAuthProvider} from 'firebase/auth';
+import {onAuthStateChanged,signOut,signInWithEmailAndPassword,createUserWithEmailAndPassword,signInWithPopup,signInWithCustomToken,GoogleAuthProvider} from 'firebase/auth';
 import {collection,doc,onSnapshot,setDoc} from 'firebase/firestore';
 import {httpsCallable} from 'firebase/functions';
 import {auth,db,functions} from './firebase';
@@ -42,7 +42,7 @@ function useData(u){
   useEffect(()=>{
     const b=['users',u];
     const map=(set_,fc)=>s=>{const m={};s.forEach(d=>m[d.id]=d.data());set_(m);fc&&!s.metadata.fromCache&&setReady(true)};
-    const handleError=error=>{if(error.code==='permission-denied')signOut(auth).catch(console.error);else console.error(error)};
+    const handleError=error=>{if(error.code==='permission-denied')signOut(auth).catch(()=>{})};
     const a=onSnapshot(collection(db,...b,'days'),map(setDays,true),handleError);
     const w=onSnapshot(collection(db,...b,'weeks'),map(setWeeks),handleError);
     const s=onSnapshot(doc(db,...b,'meta','settings'),x=>setSet(x.data()||{}),handleError);
@@ -64,7 +64,7 @@ function useIdleSignOut(uid){
       else localStorage.setItem(key,String(lastActivity));
       lastPersisted=lastActivity;
     }catch{}
-    if(Date.now()-lastActivity>=IDLE_TIMEOUT){signOut(auth).catch(console.error);return}
+    if(Date.now()-lastActivity>=IDLE_TIMEOUT){signOut(auth).catch(()=>{});return}
     const activity=()=>{
       lastActivity=Date.now();
       if(lastActivity-lastPersisted<2000)return;
@@ -81,7 +81,7 @@ function useIdleSignOut(uid){
         const saved=Number(localStorage.getItem(key));
         if(Number.isFinite(saved))lastActivity=Math.max(lastActivity,saved);
       }catch{}
-      if(Date.now()-lastActivity>=IDLE_TIMEOUT)signOut(auth).catch(console.error);
+      if(Date.now()-lastActivity>=IDLE_TIMEOUT)signOut(auth).catch(()=>{});
     };
     const events=['pointerdown','keydown','touchstart','scroll'];
     events.forEach(name=>window.addEventListener(name,activity,{passive:true}));
@@ -100,7 +100,6 @@ function useIdleSignOut(uid){
 function Login({authError=''}){
   const[e,setE]=useState(''),[p,setP]=useState(''),[m,setM]=useState('in'),[err,setErr]=useState(authError);
   useEffect(()=>{if(authError)setErr(authError)},[authError]);
-  useEffect(()=>{getRedirectResult(auth).then(result=>{if(result?.user)markActivity(result.user.uid)}).catch(error=>setErr(error.code||String(error)))},[]);
   const[theme]=useState(()=>['light','dark','sakura','sakura-dark','snow','snow-dark'][Math.floor(Math.random()*6)]);
   useEffect(()=>{document.documentElement.dataset.theme=theme},[theme]);
   const markLogin=()=>{
@@ -113,7 +112,7 @@ function Login({authError=''}){
   };
   const go=async ev=>{ev.preventDefault();setErr('');
     const attemptId=markLogin();try{const credential=await(m==='in'?signInWithEmailAndPassword:createUserWithEmailAndPassword)(auth,e,p);markActivity(credential.user.uid)}catch(x){clearSessionAttempt(attemptId);try{sessionStorage.removeItem('mizumi:pending-login')}catch{}setErr(x.code||String(x))}};
-  const google=async()=>{setErr('');markLogin();try{await signInWithRedirect(auth,new GoogleAuthProvider())}catch(x){clearSessionAttempt(readSessionAttempt());try{sessionStorage.removeItem('mizumi:pending-login')}catch{}setErr(x.code||String(x))}};
+  const google=async()=>{setErr('');const attemptId=markLogin();try{const credential=await signInWithPopup(auth,new GoogleAuthProvider());markActivity(credential.user.uid)}catch(x){clearSessionAttempt(attemptId);try{sessionStorage.removeItem('mizumi:pending-login')}catch{}setErr(x.code||String(x))}};
   return <><ThemeBackground theme={theme}/><main className="login"><form className="card" onSubmit={go}>
     <h1>Mizumi 🌸</h1>
     <PromoCarousel/>
@@ -181,9 +180,9 @@ function Shell({user}){
         const item={text:quote.quote,author:quote.author||'Unknown'};
         try{localStorage.setItem(storageKey,JSON.stringify({date,...item}))}catch{}
         setWelcomeQuote(item);
-        d.api.week(monday(date),{quote:{t:item.text,a:item.author}}).catch(console.error);
+        d.api.week(monday(date),{quote:{t:item.text,a:item.author}}).catch(()=>{});
       })
-      .catch(error=>console.warn('Could not load today’s quote:',error));
+      .catch(()=>{});
     return()=>{cancelled=true};
   },[user.uid]);
   const P={week,setWeek,days:d.days,weeks:d.weeks,s:d.s,api:d.api};
@@ -226,20 +225,23 @@ export default function App(){
   const[u,setU]=useState(undefined),[authError,setAuthError]=useState('');
   useEffect(()=>{
     let active=true;
-    const unsubscribe=onAuthStateChanged(auth,current=>{
-      if(!current){if(active)setU(null);return}
-      if(active){setU(undefined);setAuthError('')}
+    const unsubscribe=onAuthStateChanged(auth,async signedIn=>{
+      if(!active)return;
+      if(!signedIn){setU(null);return}
+      setU(undefined);
+      setAuthError('');
       const attemptId=readSessionAttempt();
-      httpsCallable(functions,'claimSingleDeviceSession')(attemptId?{attemptId}:{}).then(async response=>{
+      try{
+        const response=await httpsCallable(functions,'claimSingleDeviceSession')(attemptId?{attemptId}:{});
         if(response.data?.customToken){
           clearSessionAttempt(attemptId);
           const credential=await signInWithCustomToken(auth,response.data.customToken);
-          if(active&&auth.currentUser?.uid===current.uid)setU(credential.user);
+          if(active&&auth.currentUser?.uid===credential.user.uid)setU(credential.user);
           return;
         }
-        if(active&&auth.currentUser?.uid===current.uid)setU(current);
-      }).catch(async error=>{
-        console.warn('Could not claim the active device session:',error);
+        if(active&&auth.currentUser?.uid===signedIn.uid)setU(signedIn);
+      }catch(error){
+        clearSessionAttempt(attemptId);
         const code=error.code||'';
         const message=code==='functions/permission-denied'
           ?'This account was signed in on another device. Sign in here to make this the active device.'
@@ -255,8 +257,9 @@ export default function App(){
                     ?'Firebase rejected the session token. Check the function project configuration and token-signing permissions.'
                     :`Could not verify this session${code?` (${code})`:''}. Check the deployed function logs and try again.`;
         if(active)setAuthError(message);
-        if(auth.currentUser?.uid===current.uid)await signOut(auth).catch(console.error);
-      });
+        if(auth.currentUser?.uid===signedIn.uid)await signOut(auth).catch(()=>{});
+        if(active)setU(null);
+      }
     });
     return()=>{active=false;unsubscribe()};
   },[]);
