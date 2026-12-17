@@ -50,10 +50,10 @@ exports.claimSingleDeviceSession=onCall({region:'us-central1'},async request=>{
     try{
       return{active:true,customToken:await adminAuth.createCustomToken(uid,{sessionId})};
     }catch(error){
-      logger.error('Failed to sign the single-device custom token. Check IAM Credentials API and the function service account iam.serviceAccounts.signBlob permission.',{
-        uid,error:error.message,code:error.code
+      logger.error('createCustomToken failed for claimSingleDeviceSession. Check IAM Service Account Credentials API and the function runtime service account signBlob permission.',{
+        uid,code:error.code,message:error.message
       });
-      throw new HttpsError('internal','The session was registered, but Firebase could not sign the device token. Check Cloud Function logs and grant its service account permission to sign custom tokens.');
+      throw new HttpsError('internal','Firebase could not sign the device-session token. Check Cloud Function logs for the IAM/API error.');
     }
   }
   return{active:true};

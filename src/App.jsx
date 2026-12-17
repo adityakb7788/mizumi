@@ -243,20 +243,16 @@ export default function App(){
         const message=code==='functions/permission-denied'
           ?'This account was signed in on another device. Sign in here to make this the active device.'
           :code==='functions/not-found'
-            ?'Single-device login is not deployed for this Firebase project yet. Deploy the claimSingleDeviceSession Cloud Function, then try again.'
-            :code==='functions/unavailable'||code==='functions/deadline-exceeded'
-              ?'Firebase session verification is unavailable. Check your connection and confirm the Cloud Function is deployed in us-central1.'
+            ?'The session function is not deployed in this Firebase project. Deploy claimSingleDeviceSession, then sign in again.'
+            :code==='functions/internal'
+              ?'Firebase could not sign this device session. Check the function logs and grant its runtime service account permission to sign custom tokens.'
               :code==='functions/failed-precondition'
-                ?'Firebase rejected the session function setup. Check that Cloud Functions is enabled and the project has the required billing plan.'
-                :code==='functions/internal'
-                  ?'The session function failed on Firebase. Check its Cloud Functions logs and confirm its service account can create Firebase custom tokens.'
-              :code==='functions/unauthenticated'
-                ?'Your sign-in expired before this device could be verified. Sign in again.'
-                :code==='auth/invalid-custom-token'||code==='auth/custom-token-mismatch'
-                  ?'Firebase rejected the device-session token. Check the Cloud Function service-account permissions and Firebase project configuration.'
-                :code==='auth/network-request-failed'
-                  ?'Network error while activating this device. Check your connection and sign in again.'
-                  :`Could not verify the device session${code?` (${code})`:''}. Check that claimSingleDeviceSession is deployed and try again.`;
+                ?'Cloud Functions is not fully configured for this project. Check billing and the function deployment.'
+                :code==='functions/unavailable'||code==='functions/deadline-exceeded'
+                  ?'Firebase session verification is unavailable. Check your connection and confirm the function is deployed in us-central1.'
+                  :code==='auth/invalid-custom-token'||code==='auth/custom-token-mismatch'
+                    ?'Firebase rejected the session token. Check the function project configuration and token-signing permissions.'
+                    :`Could not verify this session${code?` (${code})`:''}. Check the deployed function logs and try again.`;
         if(active)setAuthError(message);
         if(auth.currentUser?.uid===current.uid)await signOut(auth).catch(console.error);
       });
