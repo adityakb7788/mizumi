@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {onAuthStateChanged,signOut,signInWithEmailAndPassword,createUserWithEmailAndPassword,signInWithPopup,signInWithCustomToken,GoogleAuthProvider} from 'firebase/auth';
+import {onAuthStateChanged,signOut,signInWithEmailAndPassword,createUserWithEmailAndPassword,signInWithRedirect,getRedirectResult,signInWithCustomToken,GoogleAuthProvider} from 'firebase/auth';
 import {collection,doc,onSnapshot,setDoc} from 'firebase/firestore';
 import {httpsCallable} from 'firebase/functions';
 import {auth,db,functions} from './firebase';
@@ -100,6 +100,7 @@ function useIdleSignOut(uid){
 function Login({authError=''}){
   const[e,setE]=useState(''),[p,setP]=useState(''),[m,setM]=useState('in'),[err,setErr]=useState(authError);
   useEffect(()=>{if(authError)setErr(authError)},[authError]);
+  useEffect(()=>{getRedirectResult(auth).then(result=>{if(result?.user)markActivity(result.user.uid)}).catch(error=>setErr(error.code||String(error)))},[]);
   const[theme]=useState(()=>['light','dark','sakura','sakura-dark','snow','snow-dark'][Math.floor(Math.random()*6)]);
   useEffect(()=>{document.documentElement.dataset.theme=theme},[theme]);
   const markLogin=()=>{
@@ -112,7 +113,7 @@ function Login({authError=''}){
   };
   const go=async ev=>{ev.preventDefault();setErr('');
     const attemptId=markLogin();try{const credential=await(m==='in'?signInWithEmailAndPassword:createUserWithEmailAndPassword)(auth,e,p);markActivity(credential.user.uid)}catch(x){clearSessionAttempt(attemptId);try{sessionStorage.removeItem('mizumi:pending-login')}catch{}setErr(x.code||String(x))}};
-  const google=async()=>{setErr('');const attemptId=markLogin();try{const credential=await signInWithPopup(auth,new GoogleAuthProvider());markActivity(credential.user.uid)}catch(x){clearSessionAttempt(attemptId);try{sessionStorage.removeItem('mizumi:pending-login')}catch{}setErr(x.code||String(x))}};
+  const google=async()=>{setErr('');markLogin();try{await signInWithRedirect(auth,new GoogleAuthProvider())}catch(x){clearSessionAttempt(readSessionAttempt());try{sessionStorage.removeItem('mizumi:pending-login')}catch{}setErr(x.code||String(x))}};
   return <><ThemeBackground theme={theme}/><main className="login"><form className="card" onSubmit={go}>
     <h1>Mizumi 🌸</h1>
     <PromoCarousel/>
