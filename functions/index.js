@@ -3,6 +3,7 @@ const {initializeApp}=require('firebase-admin/app');
 const {getAuth}=require('firebase-admin/auth');
 const {getFirestore,FieldValue}=require('firebase-admin/firestore');
 const {onCall,HttpsError}=require('firebase-functions/v2/https');
+const logger=require('firebase-functions/logger');
 
 initializeApp();
 const db=getFirestore();
@@ -45,6 +46,15 @@ exports.claimSingleDeviceSession=onCall({region:'us-central1'},async request=>{
     throw new HttpsError('unauthenticated','Sign in again to register this device session.');
   });
 
-  if(!tokenSessionId)return{active:true,customToken:await adminAuth.createCustomToken(uid,{sessionId})};
+  if(!tokenSessionId){
+    try{
+      return{active:true,customToken:await adminAuth.createCustomToken(uid,{sessionId})};
+    }catch(error){
+      logger.error('createCustomToken failed for claimSingleDeviceSession. Check IAM Service Account Credentials API and the function runtime service account signBlob permission.',{
+        uid,code:error.code,message:error.message
+      });
+      throw new HttpsError('internal','Firebase could not sign the device-session token. Check Cloud Function logs for the IAM/API error.');
+    }
+  }
   return{active:true};
 });

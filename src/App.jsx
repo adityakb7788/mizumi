@@ -239,9 +239,21 @@ export default function App(){
         if(active&&auth.currentUser?.uid===current.uid)setU(current);
       }).catch(async error=>{
         console.warn('Could not claim the active device session:',error);
-        if(active)setAuthError(error.code==='functions/permission-denied'
+        const code=error.code||'';
+        const message=code==='functions/permission-denied'
           ?'This account was signed in on another device. Sign in here to make this the active device.'
-          :'We could not verify this session. Check your connection, then sign in again.');
+          :code==='functions/not-found'
+            ?'The session function is not deployed in this Firebase project. Deploy claimSingleDeviceSession, then sign in again.'
+            :code==='functions/internal'
+              ?'Firebase could not sign this device session. Check the function logs and grant its runtime service account permission to sign custom tokens.'
+              :code==='functions/failed-precondition'
+                ?'Cloud Functions is not fully configured for this project. Check billing and the function deployment.'
+                :code==='functions/unavailable'||code==='functions/deadline-exceeded'
+                  ?'Firebase session verification is unavailable. Check your connection and confirm the function is deployed in us-central1.'
+                  :code==='auth/invalid-custom-token'||code==='auth/custom-token-mismatch'
+                    ?'Firebase rejected the session token. Check the function project configuration and token-signing permissions.'
+                    :`Could not verify this session${code?` (${code})`:''}. Check the deployed function logs and try again.`;
+        if(active)setAuthError(message);
         if(auth.currentUser?.uid===current.uid)await signOut(auth).catch(console.error);
       });
     });

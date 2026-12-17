@@ -21,4 +21,11 @@ Single-device login uses the callable Cloud Function in `functions/` and the ses
 3. Deploy the updated web app and let signed-in clients load it so they register their active session.
 4. Enforce the rules with `firebase deploy --only firestore:rules`.
 
-Cloud Functions deployment requires the Firebase project to use the Blaze billing plan. Configure budget alerts and ensure the function runtime service account can create Firebase custom tokens (`iam.serviceAccounts.signBlob`). The rules compare a unique claim in the Firebase-issued custom token against the server-managed per-user session record; do not remove that rule or let clients write the session record directly.
+Cloud Functions deployment requires the Firebase project to use the Blaze billing plan. Configure budget alerts. If custom-token creation fails:
+
+1. In Google Cloud Console, select the same project as Firebase and enable **IAM Service Account Credentials API**.
+2. Open **Cloud Functions** → `claimSingleDeviceSession` → **Details** and note its **Runtime service account**.
+3. Open **IAM & Admin** → **Service Accounts** → the service account used to sign tokens (normally the function runtime service account) → **Permissions** → **Grant access**. Add the runtime service account as the principal and grant **Service Account Token Creator**. This provides `iam.serviceAccounts.signBlob` on the signing account.
+4. Redeploy `claimSingleDeviceSession` so the explicit signing-failure log is active, then inspect that function's **Logs** tab.
+
+Never download or commit a service-account key. The rules compare a unique claim in the Firebase-issued custom token against the server-managed per-user session record; do not remove that rule or let clients write the session record directly.
