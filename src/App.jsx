@@ -1,7 +1,8 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {onAuthStateChanged,signOut,signInWithEmailAndPassword,createUserWithEmailAndPassword,signInWithPopup,GoogleAuthProvider} from 'firebase/auth';
+import {onAuthStateChanged,signOut,signInWithEmailAndPassword,createUserWithEmailAndPassword,signInWithPopup,signInWithCustomToken,GoogleAuthProvider} from 'firebase/auth';
 import {collection,doc,onSnapshot,setDoc} from 'firebase/firestore';
-import {auth,db} from './firebase';
+import {httpsCallable} from 'firebase/functions';
+import {auth,db,functions} from './firebase';
 import {uid} from './ui';
 import {monday,today} from './lib/dates';
 import Planner from './Planner';
@@ -15,15 +16,36 @@ const DEF={
   defaults:[{id:'d1',title:'Review PRs',cat:'work'},{id:'d2',title:'Solve 1 problem',cat:'code'}],
   countdowns:[],scheduled:[],waterGoal:8,sleepGoal:7.5,theme:'light',
   plan:{name:'Problem backlog',total:'',start:'',wk:2,sat:4,sun:4,skip:''}};
+const IDLE_TIMEOUT=10*60*1000;
+const SESSION_ATTEMPT_KEY='mizumi:pending-device-login';
+const markActivity=uid=>{try{localStorage.setItem(`mizumi:last-activity:${uid}`,String(Date.now()))}catch{}};
+const readSessionAttempt=()=>{
+  try{
+    const attempt=JSON.parse(localStorage.getItem(SESSION_ATTEMPT_KEY)||'null');
+    if(attempt?.id&&Date.now()-attempt.createdAt<120000)return attempt.id;
+    localStorage.removeItem(SESSION_ATTEMPT_KEY);
+  }catch{}
+  try{
+    const attempt=JSON.parse(sessionStorage.getItem(SESSION_ATTEMPT_KEY)||'null');
+    if(attempt?.id&&Date.now()-attempt.createdAt<120000)return attempt.id;
+    sessionStorage.removeItem(SESSION_ATTEMPT_KEY);
+  }catch{}
+  return undefined;
+};
+const clearSessionAttempt=id=>{
+  try{const current=JSON.parse(localStorage.getItem(SESSION_ATTEMPT_KEY)||'null');if(current?.id===id)localStorage.removeItem(SESSION_ATTEMPT_KEY)}catch{}
+  try{if(JSON.parse(sessionStorage.getItem(SESSION_ATTEMPT_KEY)||'null')?.id===id)sessionStorage.removeItem(SESSION_ATTEMPT_KEY)}catch{}
+};
 
 function useData(u){
   const[days,setDays]=useState({}),[weeks,setWeeks]=useState({}),[set,setSet]=useState({}),[ready,setReady]=useState(false);
   useEffect(()=>{
     const b=['users',u];
     const map=(set_,fc)=>s=>{const m={};s.forEach(d=>m[d.id]=d.data());set_(m);fc&&!s.metadata.fromCache&&setReady(true)};
-    const a=onSnapshot(collection(db,...b,'days'),map(setDays,true));
-    const w=onSnapshot(collection(db,...b,'weeks'),map(setWeeks));
-    const s=onSnapshot(doc(db,...b,'meta','settings'),x=>setSet(x.data()||{}));
+    const handleError=error=>{if(error.code==='permission-denied')signOut(auth).catch(console.error);else console.error(error)};
+    const a=onSnapshot(collection(db,...b,'days'),map(setDays,true),handleError);
+    const w=onSnapshot(collection(db,...b,'weeks'),map(setWeeks),handleError);
+    const s=onSnapshot(doc(db,...b,'meta','settings'),x=>setSet(x.data()||{}),handleError);
     return()=>{a();w();s()};
   },[u]);
   const s=useMemo(()=>({...DEF,...set,plan:{...DEF.plan,...set.plan}}),[set]);
@@ -32,14 +54,65 @@ function useData(u){
   return{days,weeks,s,ready,api};
 }
 
-function Login(){
-  const[e,setE]=useState(''),[p,setP]=useState(''),[m,setM]=useState('in'),[err,setErr]=useState('');
+function useIdleSignOut(uid){
+  useEffect(()=>{
+    const key=`mizumi:last-activity:${uid}`;
+    let lastActivity=Date.now(),lastPersisted=lastActivity;
+    try{
+      const saved=Number(localStorage.getItem(key));
+      if(Number.isFinite(saved)&&saved>0)lastActivity=saved;
+      else localStorage.setItem(key,String(lastActivity));
+      lastPersisted=lastActivity;
+    }catch{}
+    if(Date.now()-lastActivity>=IDLE_TIMEOUT){signOut(auth).catch(console.error);return}
+    const activity=()=>{
+      lastActivity=Date.now();
+      if(lastActivity-lastPersisted<2000)return;
+      lastPersisted=lastActivity;
+      try{localStorage.setItem(key,String(lastActivity))}catch{}
+    };
+    const syncActivity=event=>{
+      if(event.key!==key||!event.newValue)return;
+      const saved=Number(event.newValue);
+      if(Number.isFinite(saved))lastActivity=Math.max(lastActivity,saved);
+    };
+    const checkIdle=()=>{
+      try{
+        const saved=Number(localStorage.getItem(key));
+        if(Number.isFinite(saved))lastActivity=Math.max(lastActivity,saved);
+      }catch{}
+      if(Date.now()-lastActivity>=IDLE_TIMEOUT)signOut(auth).catch(console.error);
+    };
+    const events=['pointerdown','keydown','touchstart','scroll'];
+    events.forEach(name=>window.addEventListener(name,activity,{passive:true}));
+    window.addEventListener('storage',syncActivity);
+    document.addEventListener('visibilitychange',checkIdle);
+    const timer=setInterval(checkIdle,10000);
+    return()=>{
+      events.forEach(name=>window.removeEventListener(name,activity));
+      window.removeEventListener('storage',syncActivity);
+      document.removeEventListener('visibilitychange',checkIdle);
+      clearInterval(timer);
+    };
+  },[uid]);
+}
+
+function Login({authError=''}){
+  const[e,setE]=useState(''),[p,setP]=useState(''),[m,setM]=useState('in'),[err,setErr]=useState(authError);
+  useEffect(()=>{if(authError)setErr(authError)},[authError]);
   const[theme]=useState(()=>['light','dark','sakura','sakura-dark','snow','snow-dark'][Math.floor(Math.random()*6)]);
   useEffect(()=>{document.documentElement.dataset.theme=theme},[theme]);
-  const markLogin=()=>{try{sessionStorage.setItem('mizumi:pending-login','1')}catch{}};
+  const markLogin=()=>{
+    try{sessionStorage.setItem('mizumi:pending-login','1')}catch{}
+    const id=globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const attempt=JSON.stringify({id,createdAt:Date.now()});
+    try{localStorage.setItem(SESSION_ATTEMPT_KEY,attempt)}catch{}
+    try{sessionStorage.setItem(SESSION_ATTEMPT_KEY,attempt)}catch{}
+    return id;
+  };
   const go=async ev=>{ev.preventDefault();setErr('');
-    try{markLogin();await(m==='in'?signInWithEmailAndPassword:createUserWithEmailAndPassword)(auth,e,p)}catch(x){try{sessionStorage.removeItem('mizumi:pending-login')}catch{}setErr(x.code||String(x))}};
-  const google=async()=>{setErr('');try{markLogin();await signInWithPopup(auth,new GoogleAuthProvider())}catch(x){try{sessionStorage.removeItem('mizumi:pending-login')}catch{}setErr(x.code||String(x))}};
+    const attemptId=markLogin();try{const credential=await(m==='in'?signInWithEmailAndPassword:createUserWithEmailAndPassword)(auth,e,p);markActivity(credential.user.uid)}catch(x){clearSessionAttempt(attemptId);try{sessionStorage.removeItem('mizumi:pending-login')}catch{}setErr(x.code||String(x))}};
+  const google=async()=>{setErr('');const attemptId=markLogin();try{const credential=await signInWithPopup(auth,new GoogleAuthProvider());markActivity(credential.user.uid)}catch(x){clearSessionAttempt(attemptId);try{sessionStorage.removeItem('mizumi:pending-login')}catch{}setErr(x.code||String(x))}};
   return <><ThemeBackground theme={theme}/><main className="login"><form className="card" onSubmit={go}>
     <h1>Mizumi 🌸</h1>
     <PromoCarousel/>
@@ -71,6 +144,7 @@ function ThemeBackground({theme}){
 }
 
 function Shell({user}){
+  useIdleSignOut(user.uid);
   const d=useData(user.uid),[tab,setTab]=useState('plan'),[week,setWeek]=useState(monday(today())),[welcomeQuote,setWelcomeQuote]=useState(null),quoteStarted=useRef(false);
   const[dateTick,setDateTick]=useState(0);
   useEffect(()=>{
@@ -148,8 +222,31 @@ function QuoteWelcome({quote,onClose}){
 }
 
 export default function App(){
-  const[u,setU]=useState(undefined);
-  useEffect(()=>onAuthStateChanged(auth,setU),[]);
+  const[u,setU]=useState(undefined),[authError,setAuthError]=useState('');
+  useEffect(()=>{
+    let active=true;
+    const unsubscribe=onAuthStateChanged(auth,current=>{
+      if(!current){if(active)setU(null);return}
+      if(active){setU(undefined);setAuthError('')}
+      const attemptId=readSessionAttempt();
+      httpsCallable(functions,'claimSingleDeviceSession')(attemptId?{attemptId}:{}).then(async response=>{
+        if(response.data?.customToken){
+          clearSessionAttempt(attemptId);
+          const credential=await signInWithCustomToken(auth,response.data.customToken);
+          if(active&&auth.currentUser?.uid===current.uid)setU(credential.user);
+          return;
+        }
+        if(active&&auth.currentUser?.uid===current.uid)setU(current);
+      }).catch(async error=>{
+        console.warn('Could not claim the active device session:',error);
+        if(active)setAuthError(error.code==='functions/permission-denied'
+          ?'This account was signed in on another device. Sign in here to make this the active device.'
+          :'We could not verify this session. Check your connection, then sign in again.');
+        if(auth.currentUser?.uid===current.uid)await signOut(auth).catch(console.error);
+      });
+    });
+    return()=>{active=false;unsubscribe()};
+  },[]);
   if(u===undefined)return <div className="boot">Loading</div>;
-  return u?<Shell user={u}/>:<Login/>;
+  return u?<Shell user={u}/>:<Login authError={authError}/>;
 }
