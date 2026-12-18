@@ -12,6 +12,7 @@ const prog=(k,d={},s)=>{
   return{all:t.length+sc.length,done:t.filter(x=>x.done).length+sc.filter(x=>sd[x.id]).length,sc};
 };
 const carryKey=(k,task)=>task.carryId||`${task.carryFrom||task.carried||k}:${task.id}`;
+const defaultIdOf=task=>task.defaultId||(typeof task.id==='string'&&task.id.startsWith('d-')?task.id.slice(2):null);
 
 export default function Planner({week,setWeek,days,weeks,s,api,ready,uidv}){
   const t=today(),ks=weekDays(week),[selectedDay,setSelectedDay]=useState(()=>weekDays(week).includes(t)?t:week),w=weeks[week]||{};
@@ -32,27 +33,51 @@ export default function Planner({week,setWeek,days,weeks,s,api,ready,uidv}){
         if(!previous||k>previous.day)candidates.set(id,{day:k,task});
       }
     }
-    const todayData=get(t),todayTasks=todayData.tasks;
-    const present=new Set(todayTasks.map(task=>carryKey(t,task)));
     const dismissed=new Set([...(days[t]?.carrySkipped||[]),...skipped]);
     for(const [id,{day,task}] of candidates){
-      if(finished.has(id)||present.has(id)||dismissed.has(id))continue;
-      todayTasks.push({...task,done:false,carryId:id,carryFrom:task.carryFrom||task.carried||day});
-      present.add(id);
+      if(finished.has(id)||dismissed.has(id))continue;
+      const carryFrom=task.carryFrom||task.carried||day;
+      const destination=addDays(day,1);
+      if(destination>t)continue;
+      const targetTasks=get(destination).tasks;
+      if(targetTasks.some(item=>carryKey(destination,item)===id))continue;
+      targetTasks.push({...task,done:false,carryId:id,carryFrom});
     }
-    for(const k of weekDays(week).filter(k=>k>=t)){
-      if(days[k]?.seeded)continue;
-      const u=get(k);
-      if(dow(k)<5)s.defaults.forEach(x=>{if(!u.tasks.some(y=>y.id==='d-'+x.id))u.tasks.push({id:'d-'+x.id,title:x.title,cat:x.cat,done:false})});
+    const defaults=[...(s.defaults||[])],defaultsVersion=JSON.stringify(defaults.map(({id,title,cat})=>({id,title,cat}))),targets=new Set([t,...weekDays(week).filter(k=>k>=t)]);
+    for(const k of targets){
+      const old=days[k]||{},u=get(k),previousVersion=old.defaultsVersion;
+      if(previousVersion!==defaultsVersion){
+        const byId=new Map(defaults.map(item=>[String(item.id),item]));
+        u.tasks=u.tasks.flatMap(task=>{
+          const id=defaultIdOf(task);
+          if(!id)return[task];
+          const item=byId.get(String(id));
+          if(!item)return task.done||task.carryId||task.carryFrom||task.carried?[task]:[];
+          byId.delete(String(id));
+          return[{...task,defaultId:String(id),title:item.title,cat:item.cat}];
+        });
+        if(dow(k)<5)for(const item of byId.values())u.tasks.push({id:`d-${item.id}`,defaultId:String(item.id),title:item.title,cat:item.cat,done:false});
+        u.defaultsVersion=defaultsVersion;
+      }else if(!old.seeded){
+        if(dow(k)<5)for(const item of defaults){
+          const id=String(item.id);
+          if(!u.tasks.some(task=>defaultIdOf(task)===id))u.tasks.push({id:`d-${item.id}`,defaultId:id,title:item.title,cat:item.cat,done:false});
+        }
+        u.defaultsVersion=defaultsVersion;
+      }
       u.seeded=true;
+    }
+    for(const k of Object.keys(upd))if(upd[k].defaultsVersion===undefined){
+      upd[k].defaultsVersion=days[k]?.defaultsVersion||defaultsVersion;
+      upd[k].seeded=days[k]?.seeded||upd[k].seeded;
     }
     const ks=Object.keys(upd).filter(k=>{
       const old=days[k]||{},next=upd[k];
-      return !old.seeded&&next.seeded||JSON.stringify(old.tasks||[])!==JSON.stringify(next.tasks||[]);
+      return !old.seeded&&next.seeded||old.defaultsVersion!==next.defaultsVersion||JSON.stringify(old.tasks||[])!==JSON.stringify(next.tasks||[]);
     });if(!ks.length)return;
     const b=writeBatch(db);
-    ks.forEach(k=>b.set(doc(db,'users',uidv,'days',k),{tasks:upd[k].tasks,...(upd[k].seeded?{seeded:true}:{})},{merge:true}));
-    b.commit().catch(()=>{});
+    ks.forEach(k=>b.set(doc(db,'users',uidv,'days',k),{tasks:upd[k].tasks,...(upd[k].seeded?{seeded:true,defaultsVersion:upd[k].defaultsVersion}:{})},{merge:true}));
+    b.commit().catch(error=>api.reportError?.(error));
   },[ready,week,days,s.defaults,t]);
   useEffect(()=>{setSelectedDay(t)},[t]);
   const tp=prog(t,days[t],s),pl=plan(s.plan,days,t);

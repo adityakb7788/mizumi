@@ -19,6 +19,7 @@ button.link{border:0;background:none;color:var(--mut)}.x{border:0;background:non
 input:not([type=checkbox]),select,textarea{background:var(--bg);border:1px solid var(--ln);border-radius:6px;padding:5px 8px;width:100%;min-width:0}
 textarea{resize:vertical}
 .card{background:var(--sf);border:1px solid var(--ln);border-radius:var(--r);padding:12px 14px}
+.data-warning{margin:0 0 12px;border-color:#d49200;color:var(--ink);background:color-mix(in srgb,#d49200 10%,var(--sf))}
 .card h3{font:600 12px var(--mono);margin:0 0 8px;color:var(--mut)}.card h4{font:600 12px var(--mono);margin:14px 0 6px;color:var(--mut)}
 .top{display:grid;grid-template-columns:auto 1fr 1fr 1.4fr;gap:10px;margin-bottom:12px}.top.three{grid-template-columns:repeat(3,1fr)}
 .insights{display:grid;grid-template-columns:minmax(230px,.8fr) minmax(0,2.2fr);gap:10px;margin:0 0 12px;align-items:stretch}

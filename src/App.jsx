@@ -19,20 +19,32 @@ const IDLE_TIMEOUT=10*60*1000;
 const markActivity=uid=>{try{localStorage.setItem(`mizumi:last-activity:${uid}`,String(Date.now()))}catch{}};
 
 function useData(u){
-  const[days,setDays]=useState({}),[weeks,setWeeks]=useState({}),[set,setSet]=useState({}),[ready,setReady]=useState(false);
+  const[days,setDays]=useState({}),[weeks,setWeeks]=useState({}),[set,setSet]=useState({}),[daysReady,setDaysReady]=useState(false),[settingsReady,setSettingsReady]=useState(false),[dataError,setDataError]=useState('');
   useEffect(()=>{
     const b=['users',u];
-    const map=(set_,fc)=>s=>{const m={};s.forEach(d=>m[d.id]=d.data());set_(m);fc&&!s.metadata.fromCache&&setReady(true)};
-    const handleError=()=>{};
-    const a=onSnapshot(collection(db,...b,'days'),map(setDays,true),handleError);
-    const w=onSnapshot(collection(db,...b,'weeks'),map(setWeeks),handleError);
-    const s=onSnapshot(doc(db,...b,'meta','settings'),x=>setSet(x.data()||{}),handleError);
+    setDaysReady(false);setSettingsReady(false);setDataError('');
+    const handleError=error=>setDataError(error.code==='permission-denied'
+      ?'Firestore denied access. Publish the UID-based rules from firestore.rules in Firebase Console → Firestore → Rules.'
+      :'Could not sync your data with Firestore. Check your connection and Firebase settings.');
+    const map=(set_,loaded)=>snapshot=>{const m={};snapshot.forEach(d=>m[d.id]=d.data());set_(m);if(!snapshot.metadata.fromCache){setDataError('');loaded()}};
+    const a=onSnapshot(collection(db,...b,'days'),map(setDays,()=>setDaysReady(true)),handleError);
+    const w=onSnapshot(collection(db,...b,'weeks'),map(setWeeks,()=>{}),handleError);
+    const s=onSnapshot(doc(db,...b,'meta','settings'),snapshot=>{setSet(snapshot.data()||{});if(!snapshot.metadata.fromCache){setSettingsReady(true);setDataError('')}},handleError);
     return()=>{a();w();s()};
   },[u]);
   const s=useMemo(()=>({...DEF,...set,plan:{...DEF.plan,...set.plan}}),[set]);
-  const w=(c,id,p)=>setDoc(doc(db,'users',u,c,id),p,{merge:true});
-  const api={day:(k,p)=>w('days',k,p),week:(k,p)=>w('weeks',k,p),settings:p=>w('meta','settings',p)};
-  return{days,weeks,s,ready,api};
+  const w=(c,id,p)=>setDoc(doc(db,'users',u,c,id),p,{merge:true}).then(result=>{setDataError('');return result}).catch(error=>{
+    setDataError(error.code==='permission-denied'
+      ?'Firestore denied a save. Publish the UID-based rules from firestore.rules in Firebase Console → Firestore → Rules.'
+      :'A change could not be saved to Firestore. Check your connection and try again.');
+    return null;
+  });
+  const api={day:(k,p)=>w('days',k,p),week:(k,p)=>w('weeks',k,p),settings:p=>w('meta','settings',p),reportError:error=>{
+    setDataError(error.code==='permission-denied'
+      ?'Firestore denied a task update. Publish the UID-based rules from firestore.rules in Firebase Console → Firestore → Rules.'
+      :'A task update could not be saved to Firestore. Check your connection and try again.');
+  }};
+  return{days,weeks,s,ready:daysReady&&settingsReady,api,dataError};
 }
 
 function useIdleSignOut(uid){
@@ -162,6 +174,7 @@ function Shell({user}){
     <header className="bar0"><h1>Mizumi 🌸</h1>
       <nav>{[['plan','Planner'],['health','Health'],['set','Settings']].map(([k,l])=><button key={k} className={tab===k?'on':''} onClick={()=>setTab(k)}>{l}</button>)}</nav>
       <div><button onClick={()=>signOut(auth)}>Sign out</button></div></header>
+    {d.dataError&&<div className="card data-warning" role="alert">{d.dataError}</div>}
     {tab==='plan'&&<Planner {...P} ready={d.ready} uidv={user.uid}/>}
     {tab==='health'&&<Health {...P}/>}
     {tab==='set'&&<Settings s={d.s} api={d.api}/>}
